@@ -242,6 +242,7 @@ Consider Job 3 that depends on Job 1 and Job 2:
 For jobs that pass dependency validation:
 
 - Trigger the corresponding `trigger_job_id` via Databricks Job Run API.
+    - The job is triggered only with its `job_id` (no parameters), so it runs with its default parameters (task parameters or job parameters).
 - Immediately update the control table:
     - `status` → `IN_PROGRESS`.
     - `job_start_timestamp` → current timestamp.

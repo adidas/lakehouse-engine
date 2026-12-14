@@ -1,5 +1,6 @@
 """Module with unit tests for Sensor Manager module."""
 
+import json
 from datetime import datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -21,6 +22,7 @@ from lakehouse_engine.core.definitions import InputSpec, SensorSpec
 from lakehouse_engine.core.exec_env import ExecEnv
 from lakehouse_engine.core.sensor_manager import (
     SensorControlTableManager,
+    SensorJobRunManager,
     SensorUpstreamManager,
 )
 from lakehouse_engine.io.reader_factory import ReaderFactory
@@ -719,6 +721,71 @@ def test_generate_sensor_sap_logchain_query(scenario: dict, capsys: Any) -> None
             )
 
         assert subject == scenario["expected_result"]
+
+
+_RUN_NOW_PAYLOAD = {"job_id": "dummy_job_id"}
+
+
+def _mock_run_now_response(status_code: int, body: dict) -> MagicMock:
+    """Mock a response from the Databricks Job Run API (run-now).
+
+    Args:
+        status_code: http status code of the response.
+        body: json body of the response.
+
+    Returns:
+        The mocked response.
+    """
+    response = MagicMock()
+    response.status_code = status_code
+    response.text = json.dumps(body)
+    response.json.return_value = body
+    return response
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        {
+            "scenario_name": "trigger_job_with_job_id_only",
+            "responses": [_mock_run_now_response(200, {"run_id": 1})],
+            "expected_payloads": [_RUN_NOW_PAYLOAD],
+            "expected_run_id": 1,
+            "expected_error": None,
+        },
+        {
+            "scenario_name": "return_error_when_trigger_fails",
+            "responses": [
+                _mock_run_now_response(
+                    403, {"error_code": "PERMISSION_DENIED", "message": "No access"}
+                )
+            ],
+            "expected_payloads": [_RUN_NOW_PAYLOAD],
+            "expected_run_id": None,
+            "expected_error": "PERMISSION_DENIED  No access",
+        },
+    ],
+)
+@patch("lakehouse_engine.core.sensor_manager.requests.post")
+def test_run_job(mock_post: MagicMock, scenario: dict, capsys: Any) -> None:
+    """Test triggering jobs only with the job id (no legacy parameters).
+
+    Args:
+        mock_post: mocked requests.post to the Databricks Job Run API.
+        scenario: scenario to test.
+        capsys: capture stdout and stderr.
+    """
+    mock_post.side_effect = scenario["responses"]
+
+    run_id, error = SensorJobRunManager.run_job(
+        "dummy_job_id", "dummy_token", "dummy_host"
+    )
+
+    assert run_id == scenario["expected_run_id"]
+    assert error == scenario["expected_error"]
+    assert [
+        json.loads(call.kwargs["data"]) for call in mock_post.call_args_list
+    ] == scenario["expected_payloads"]
 
 
 def _prepare_new_data_tests(return_empty_df: bool = False) -> DataFrame:

@@ -424,6 +424,10 @@ class SensorJobRunManager:
     ) -> tuple[int | None, str | None]:
         """Trigger the job based on its id.
 
+        The job is triggered with legacy parameters (`notebook_params`). If they
+        are rejected (e.g., the job has job parameters configured), the job is
+        triggered again without parameters.
+
         Args:
             job_id: the id of the job to trigger.
             token: token required to access Databricks API.
@@ -433,12 +437,7 @@ class SensorJobRunManager:
         ex = None
 
         headers = {"Authorization": f"Bearer {token}"}
-        body = json.dumps(
-            {
-                "job_id": job_id,
-                "notebook_params": {"msg": "triggered via heartbeat sensor"},
-            }
-        )
+        body = json.dumps({"job_id": job_id})
 
         res = requests.post(
             f"https://{host}/api/2.1/jobs/run-now",
